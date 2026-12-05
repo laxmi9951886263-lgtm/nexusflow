@@ -137,6 +137,7 @@ function compileGraphToObservable(graph) {
         deviceId: alertData.deviceId,
         sensorType: alertData.sensorType,
         value: alertData.transformedValue,
+        threshold: thresholdNodes[0]?.data?.threshold ?? 80,
         triggeredAt: runtimeStats.lastTriggeredAt,
         actionsDispatched: dispatched,
       };

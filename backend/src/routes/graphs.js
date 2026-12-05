@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const FlowGraph = require('../models/FlowGraph');
 const { serializeAndValidateGraph } = require('../services/graphSerializer');
 
@@ -56,21 +57,23 @@ router.post('/', async (req, res) => {
     });
   }
 
-  try {
-    const graph = await FlowGraph.create({
-      name,
-      description: description || '',
-      nodes,
-      edges,
-    });
-    return res.status(201).json({ graph, manifest: validation.manifest });
-  } catch (err) {
-    // Memory store fallback
-    const id = `graph-${Date.now()}`;
-    const memGraph = { _id: id, id, name, description, nodes, edges, createdAt: new Date() };
-    memoryGraphs.set(id, memGraph);
-    return res.status(201).json({ graph: memGraph, manifest: validation.manifest, persisted: 'in-memory' });
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const graph = await FlowGraph.create({
+        name,
+        description: description || '',
+        nodes,
+        edges,
+      });
+      return res.status(201).json({ graph, manifest: validation.manifest });
+    } catch (err) {}
   }
+
+  // Memory store fallback
+  const id = `graph-${Date.now()}`;
+  const memGraph = { _id: id, id, name, description, nodes, edges, createdAt: new Date() };
+  memoryGraphs.set(id, memGraph);
+  return res.status(201).json({ graph: memGraph, manifest: validation.manifest, persisted: 'in-memory' });
 });
 
 // ─────────────────────────────────────────────────────────────────────
@@ -151,5 +154,7 @@ router.delete('/:id', async (req, res) => {
   memoryGraphs.delete(req.params.id);
   res.json({ status: 'deleted', id: req.params.id });
 });
+
+router.getMemoryGraph = (id) => memoryGraphs.get(id);
 
 module.exports = router;

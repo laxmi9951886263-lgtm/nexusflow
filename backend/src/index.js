@@ -20,6 +20,7 @@ const alertRoutes = require('./routes/alerts');
 // ── Services ──
 const { generateBatch, getDeviceList } = require('./services/simulator');
 const { pushTelemetryToStream, setAlertBroadcastHandler } = require('./services/streamCompiler');
+const { validateTelemetryPayload } = require('./middleware/validator');
 const Device = require('./models/Device');
 
 // ── Config ──
@@ -42,6 +43,38 @@ const wsClients = new Set();
 wss.on('connection', (ws) => {
   wsClients.add(ws);
   console.log(`[WS] Client connected (total: ${wsClients.size})`);
+
+  // Week 3: Route incoming WebSocket telemetry directly into the RxJS stream compiler
+  ws.on('message', (rawMessage) => {
+    try {
+      const parsed = JSON.parse(rawMessage.toString());
+      const payload = parsed?.type === 'telemetry' ? parsed.data : parsed;
+
+      // Ignore control/ping frames without telemetry fields
+      if (!payload || (!payload.deviceId && !payload.sensorType)) {
+        return;
+      }
+
+      const validation = validateTelemetryPayload(payload);
+      if (!validation.valid) {
+        ws.send(JSON.stringify({ type: 'error', error: validation.error }));
+        return;
+      }
+
+      const point = validation.sanitized;
+      pushTelemetryToStream(point);
+      broadcast({ type: 'telemetry', data: point });
+
+      ws.send(JSON.stringify({
+        type: 'ingest_ack',
+        deviceId: point.deviceId,
+        sensorType: point.sensorType,
+        value: point.value,
+      }));
+    } catch (err) {
+      ws.send(JSON.stringify({ type: 'error', error: 'Invalid JSON telemetry frame' }));
+    }
+  });
 
   ws.on('close', () => {
     wsClients.delete(ws);
@@ -138,7 +171,9 @@ async function start() {
   console.log('[Simulator] 📊 Mock telemetry broadcasting & streaming into RxJS compiler every 1s');
 }
 
-start();
+if (require.main === module) {
+  start();
+}
 
 process.on('SIGINT', () => {
   console.log('\n[Server] Shutting down...');
@@ -150,4 +185,4 @@ process.on('SIGINT', () => {
   });
 });
 
-module.exports = { app, server, wss };
+module.exports = { app, server, wss, start };

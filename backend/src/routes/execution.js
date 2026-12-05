@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const FlowGraph = require('../models/FlowGraph');
+const graphRoutes = require('./graphs');
 const {
   activateRulePipeline,
   stopRulePipeline,
@@ -29,9 +31,16 @@ router.post('/compile/:graphId', async (req, res) => {
   const { graphId } = req.params;
   let graph = null;
 
-  try {
-    graph = await FlowGraph.findById(graphId).lean();
-  } catch (err) {}
+  if (mongoose.connection.readyState === 1) {
+    try {
+      graph = await FlowGraph.findById(graphId).lean();
+    } catch (err) {}
+  }
+
+  // Check in-memory saved graphs when MongoDB is unavailable
+  if (!graph && typeof graphRoutes.getMemoryGraph === 'function') {
+    graph = graphRoutes.getMemoryGraph(graphId);
+  }
 
   // Fallback to request body if sent directly
   if (!graph && req.body?.nodes && req.body?.edges) {
