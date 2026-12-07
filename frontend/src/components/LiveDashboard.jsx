@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -10,7 +10,7 @@ import {
   Legend,
   ReferenceLine,
 } from 'recharts';
-import { Activity, AlertTriangle, Radio, RotateCcw, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, Radio, RefreshCw, RotateCcw, Zap } from 'lucide-react';
 
 // ═══════════════════════════════════════════════════════════════════════
 // NexusFlow — Week 3 Live Telemetry Dashboard (Recharts + WebSocket)
@@ -72,18 +72,40 @@ export default function LiveDashboard({
 }) {
   const [selectedDevice, setSelectedDevice] = useState('TURB-001');
   const [selectedSensor, setSelectedSensor] = useState('temperature');
+  const [pointWindow, setPointWindow] = useState(30);
+  const [smaWindow, setSmaWindow] = useState(5);
+  const [timeRangeSummary, setTimeRangeSummary] = useState(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
 
   const activeDevice = DEVICE_CONFIGS[selectedDevice] || DEVICE_CONFIGS['TURB-001'];
   const activeSensorConfig =
     activeDevice.sensors.find((s) => s.key === selectedSensor) || activeDevice.sensors[0];
 
+  const fetchTimeRangeSummary = useCallback(async () => {
+    setLoadingSummary(true);
+    try {
+      const res = await fetch(
+        `/api/ingest/time-range?deviceId=${encodeURIComponent(selectedDevice)}&sensorType=${encodeURIComponent(selectedSensor)}&minutes=30`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setTimeRangeSummary(data.sensors?.[0] || null);
+      }
+    } catch {}
+    setLoadingSummary(false);
+  }, [selectedDevice, selectedSensor]);
+
+  useEffect(() => {
+    fetchTimeRangeSummary();
+  }, [fetchTimeRangeSummary]);
+
   const chartData = useMemo(() => {
     const filtered = telemetryHistory
       .filter((pt) => pt.deviceId === selectedDevice && pt.sensorType === selectedSensor)
-      .slice(-30);
+      .slice(-pointWindow);
 
     return filtered.map((pt, idx) => {
-      const windowSlice = filtered.slice(Math.max(0, idx - 4), idx + 1);
+      const windowSlice = filtered.slice(Math.max(0, idx - (smaWindow - 1)), idx + 1);
       const sma =
         windowSlice.reduce((sum, item) => sum + Number(item.value || 0), 0) / windowSlice.length;
 
@@ -93,7 +115,7 @@ export default function LiveDashboard({
         sma: parseFloat(sma.toFixed(2)),
       };
     });
-  }, [telemetryHistory, selectedDevice, selectedSensor]);
+  }, [telemetryHistory, selectedDevice, selectedSensor, pointWindow, smaWindow]);
 
   const stats = useMemo(() => {
     if (chartData.length === 0) {
@@ -173,25 +195,60 @@ export default function LiveDashboard({
                 {activeDevice.name} — {activeSensorConfig.name} Stream
               </h2>
               <p style={styles.chartSub}>
-                Real-time WebSocket stream ({selectedDevice}.{selectedSensor}) with 5-point rolling SMA
+                Real-time WebSocket stream ({selectedDevice}.{selectedSensor}) · Last {pointWindow} pts · {smaWindow}-pt SMA
               </p>
             </div>
 
-            <div style={styles.sensorTabs}>
-              {activeDevice.sensors.map((s) => (
-                <button
-                  key={s.key}
-                  onClick={() => setSelectedSensor(s.key)}
-                  style={{
-                    ...styles.sensorBtn,
-                    background: selectedSensor === s.key ? '#1e3a5f' : '#111827',
-                    color: selectedSensor === s.key ? '#60a5fa' : '#94a3b8',
-                    borderColor: selectedSensor === s.key ? '#3b82f6' : '#1e293b',
-                  }}
-                >
-                  {s.name} ({s.unit})
-                </button>
-              ))}
+            <div style={styles.controlsCluster}>
+              <div style={styles.sensorTabs}>
+                {activeDevice.sensors.map((s) => (
+                  <button
+                    key={s.key}
+                    onClick={() => setSelectedSensor(s.key)}
+                    style={{
+                      ...styles.sensorBtn,
+                      background: selectedSensor === s.key ? '#1e3a5f' : '#111827',
+                      color: selectedSensor === s.key ? '#60a5fa' : '#94a3b8',
+                      borderColor: selectedSensor === s.key ? '#3b82f6' : '#1e293b',
+                    }}
+                  >
+                    {s.name} ({s.unit})
+                  </button>
+                ))}
+              </div>
+
+              <div style={styles.windowSelectors}>
+                <span style={styles.windowLabel}>Window:</span>
+                {[15, 30, 60].map((w) => (
+                  <button
+                    key={w}
+                    onClick={() => setPointWindow(w)}
+                    style={{
+                      ...styles.windowBtn,
+                      background: pointWindow === w ? '#0f766e' : '#111827',
+                      color: pointWindow === w ? '#ccfbf1' : '#94a3b8',
+                      borderColor: pointWindow === w ? '#14b8a6' : '#1e293b',
+                    }}
+                  >
+                    {w}p
+                  </button>
+                ))}
+                <span style={{ ...styles.windowLabel, marginLeft: 6 }}>SMA:</span>
+                {[3, 5, 10].map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setSmaWindow(s)}
+                    style={{
+                      ...styles.windowBtn,
+                      background: smaWindow === s ? '#4c1d95' : '#111827',
+                      color: smaWindow === s ? '#ede9fe' : '#94a3b8',
+                      borderColor: smaWindow === s ? '#8b5cf6' : '#1e293b',
+                    }}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -289,7 +346,7 @@ export default function LiveDashboard({
                   <Line
                     type="monotone"
                     dataKey="sma"
-                    name="5-Pt Moving Avg"
+                    name={`${smaWindow}-Pt Moving Avg`}
                     stroke="#34d399"
                     strokeWidth={2}
                     strokeDasharray="5 5"
@@ -299,6 +356,23 @@ export default function LiveDashboard({
                 </LineChart>
               </ResponsiveContainer>
             )}
+          </div>
+
+          <div style={styles.rollupBar}>
+            <span style={styles.rollupTitle}>30m Backend Rollup ({selectedDevice}.{selectedSensor}):</span>
+            {timeRangeSummary ? (
+              <div style={styles.rollupStats}>
+                <span>Samples: <strong>{timeRangeSummary.sampleCount}</strong></span>
+                <span>Avg: <strong>{Number(timeRangeSummary.avgValue).toFixed(2)} {activeSensorConfig.unit}</strong></span>
+                <span>Min: <strong>{timeRangeSummary.minValue}</strong></span>
+                <span>Max: <strong>{timeRangeSummary.maxValue}</strong></span>
+              </div>
+            ) : (
+              <span style={styles.rollupEmpty}>No backend samples recorded in the last 30m yet.</span>
+            )}
+            <button style={styles.refreshBtn} onClick={fetchTimeRangeSummary} disabled={loadingSummary}>
+              <RefreshCw size={12} /> {loadingSummary ? 'Loading...' : 'Refresh'}
+            </button>
           </div>
         </div>
 
@@ -426,6 +500,17 @@ const styles = {
   chartTitle: { fontSize: 15, fontWeight: 700, color: '#f8fafc', margin: 0 },
   chartSub: { fontSize: 11, color: '#64748b', margin: '2px 0 0 0' },
   sensorTabs: { display: 'flex', gap: 6, flexWrap: 'wrap' },
+  controlsCluster: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 },
+  windowSelectors: { display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
+  windowLabel: { fontSize: 10, color: '#64748b', fontWeight: 600, textTransform: 'uppercase' },
+  windowBtn: {
+    padding: '3px 8px',
+    borderRadius: 5,
+    border: '1px solid #1e293b',
+    fontSize: 10,
+    fontWeight: 700,
+    cursor: 'pointer',
+  },
   sensorBtn: {
     padding: '5px 10px',
     borderRadius: 6,
@@ -475,6 +560,34 @@ const styles = {
     cursor: 'pointer',
   },
   chartArea: { width: '100%', minHeight: 300 },
+  rollupBar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    flexWrap: 'wrap',
+    padding: '8px 12px',
+    borderRadius: 8,
+    background: '#080d1a',
+    border: '1px solid #1e293b',
+    fontSize: 11,
+  },
+  rollupTitle: { color: '#94a3b8', fontWeight: 700 },
+  rollupStats: { display: 'flex', gap: 14, color: '#cbd5e1', flexWrap: 'wrap' },
+  rollupEmpty: { color: '#64748b' },
+  refreshBtn: {
+    marginLeft: 'auto',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 5,
+    padding: '4px 10px',
+    borderRadius: 6,
+    border: '1px solid #334155',
+    background: '#111827',
+    color: '#cbd5e1',
+    fontSize: 11,
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
   emptyChart: {
     height: 290,
     display: 'flex',

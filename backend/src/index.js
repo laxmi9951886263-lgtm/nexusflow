@@ -62,6 +62,7 @@ wss.on('connection', (ws) => {
       }
 
       const point = validation.sanitized;
+      ingestionRoutes.recordRecentTelemetry?.(point);
       pushTelemetryToStream(point);
       broadcast({ type: 'telemetry', data: point });
 
@@ -163,6 +164,7 @@ async function start() {
   simulatorInterval = setInterval(() => {
     const batch = generateBatch();
     batch.forEach((point) => {
+      ingestionRoutes.recordRecentTelemetry?.(point);
       pushTelemetryToStream(point);
       broadcast({ type: 'telemetry', data: point });
     });

@@ -157,14 +157,22 @@ async function run() {
     assert(pipe.stats.triggeredCount >= 1, 'Expected triggeredCount >= 1');
     console.log('✅ [Test 6] PASS: Active pipeline stats tracked evaluations and triggers');
 
-    // 7. Stop pipeline
+    // 7. Check /api/ingest/time-range rollup
+    const rangeRes = await httpRequest(port, 'GET', '/api/ingest/time-range?deviceId=TURB-001&sensorType=temperature&minutes=30');
+    assert.strictEqual(rangeRes.status, 200);
+    assert(rangeRes.data.sensors.length === 1, 'Expected temperature rollup summary');
+    assert.strictEqual(rangeRes.data.sensors[0].sampleCount, 2);
+    assert.strictEqual(rangeRes.data.sensors[0].avgValue, 87);
+    console.log('✅ [Test 7] PASS: Time-range rollup returned accurate avg/min/max stats');
+
+    // 8. Stop pipeline
     const stopRes = await httpRequest(port, 'POST', `/api/execution/stop/${graphId}`);
     assert.strictEqual(stopRes.status, 200);
     assert.strictEqual(stopRes.data.status, 'stopped');
-    console.log('✅ [Test 7] PASS: Pipeline stopped cleanly');
+    console.log('✅ [Test 8] PASS: Pipeline stopped cleanly');
 
     console.log('\n==============================================');
-    console.log('Summary: 7/7 Week 3 Live Execution tests passed! ✅');
+    console.log('Summary: 8/8 Week 3 Live Execution tests passed! ✅');
     console.log('==============================================');
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) {

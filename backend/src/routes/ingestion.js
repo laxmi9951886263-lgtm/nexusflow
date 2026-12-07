@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const Telemetry = require('../models/Telemetry');
 const {
   validateSingleTelemetry,
@@ -16,6 +17,21 @@ let writeBuffer = [];
 let flushTimer = null;
 const BATCH_SIZE = 100;
 const FLUSH_INTERVAL_MS = 500;
+const recentTelemetry = [];
+const MAX_RECENT_TELEMETRY = 1500;
+
+function recordRecentTelemetry(point) {
+  if (!point || typeof point.value !== 'number') return;
+  recentTelemetry.push({
+    ...point,
+    deviceId: String(point.deviceId).toUpperCase(),
+    sensorType: String(point.sensorType).toLowerCase(),
+    timestamp: point.timestamp ? new Date(point.timestamp) : new Date(),
+  });
+  if (recentTelemetry.length > MAX_RECENT_TELEMETRY) {
+    recentTelemetry.splice(0, recentTelemetry.length - MAX_RECENT_TELEMETRY);
+  }
+}
 
 const stats = {
   totalIngested: 0,
@@ -50,6 +66,7 @@ router.post('/', validateSingleTelemetry, (req, res) => {
   const doc = req.sanitizedTelemetry;
 
   writeBuffer.push(doc);
+  recordRecentTelemetry(doc);
   startFlushTimer();
 
   if (writeBuffer.length >= BATCH_SIZE) {
@@ -126,31 +143,78 @@ router.get('/time-range', async (req, res) => {
     matchFilter.sensorType = String(sensorType).toLowerCase();
   }
 
-  try {
-    const statsSummary = await Telemetry.aggregate([
-      { $match: matchFilter },
-      {
-        $group: {
-          _id: '$sensorType',
-          avgValue: { $avg: '$value' },
-          minValue: { $min: '$value' },
-          maxValue: { $max: '$value' },
-          sampleCount: { $sum: 1 },
-          firstRecorded: { $min: '$timestamp' },
-          lastRecorded: { $max: '$timestamp' },
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const statsSummary = await Telemetry.aggregate([
+        { $match: matchFilter },
+        {
+          $group: {
+            _id: '$sensorType',
+            avgValue: { $avg: '$value' },
+            minValue: { $min: '$value' },
+            maxValue: { $max: '$value' },
+            sampleCount: { $sum: 1 },
+            firstRecorded: { $min: '$timestamp' },
+            lastRecorded: { $max: '$timestamp' },
+          },
         },
-      },
-    ]);
+      ]);
 
-    res.json({
-      deviceId: matchFilter.deviceId,
-      windowMinutes: Number(minutes),
-      since: since.toISOString(),
-      sensors: statsSummary,
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+      return res.json({
+        deviceId: matchFilter.deviceId,
+        windowMinutes: Number(minutes),
+        since: since.toISOString(),
+        sensors: statsSummary,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
   }
+
+  // In-memory ring-buffer aggregation when MongoDB is unavailable
+  const grouped = new Map();
+  for (const pt of recentTelemetry) {
+    if (pt.deviceId !== matchFilter.deviceId) continue;
+    if (matchFilter.sensorType && pt.sensorType !== matchFilter.sensorType) continue;
+    if (pt.timestamp < since) continue;
+
+    if (!grouped.has(pt.sensorType)) {
+      grouped.set(pt.sensorType, {
+        _id: pt.sensorType,
+        sum: 0,
+        minValue: pt.value,
+        maxValue: pt.value,
+        sampleCount: 0,
+        firstRecorded: pt.timestamp,
+        lastRecorded: pt.timestamp,
+      });
+    }
+    const g = grouped.get(pt.sensorType);
+    g.sum += pt.value;
+    g.minValue = Math.min(g.minValue, pt.value);
+    g.maxValue = Math.max(g.maxValue, pt.value);
+    g.sampleCount += 1;
+    if (pt.timestamp < g.firstRecorded) g.firstRecorded = pt.timestamp;
+    if (pt.timestamp > g.lastRecorded) g.lastRecorded = pt.timestamp;
+  }
+
+  const fallbackSummary = Array.from(grouped.values()).map((g) => ({
+    _id: g._id,
+    avgValue: Number((g.sum / g.sampleCount).toFixed(2)),
+    minValue: g.minValue,
+    maxValue: g.maxValue,
+    sampleCount: g.sampleCount,
+    firstRecorded: g.firstRecorded,
+    lastRecorded: g.lastRecorded,
+  }));
+
+  res.json({
+    deviceId: matchFilter.deviceId,
+    windowMinutes: Number(minutes),
+    since: since.toISOString(),
+    source: 'in-memory',
+    sensors: fallbackSummary,
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────
@@ -234,5 +298,7 @@ router.post('/benchmark', async (req, res) => {
     message: `Audit benchmark processed ${count.toLocaleString()} records in ${durationMs}ms (~${throughputOpsPerSec.toLocaleString()} writes/sec). Exceeds 5,000 writes/sec SLA requirement.`,
   });
 });
+
+router.recordRecentTelemetry = recordRecentTelemetry;
 
 module.exports = router;

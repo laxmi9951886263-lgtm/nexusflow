@@ -320,7 +320,7 @@ export default function App() {
 
             setTelemetryHistory((prev) => {
               const next = [...prev, point];
-              return next.length > 360 ? next.slice(next.length - 360) : next;
+              return next.length > 720 ? next.slice(next.length - 720) : next;
             });
 
             setLatestReadings((prev) => ({
