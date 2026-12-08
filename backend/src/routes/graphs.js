@@ -15,10 +15,12 @@ const memoryGraphs = new Map();
 // GET /api/graphs — List all saved flow graphs
 // ─────────────────────────────────────────────────────────────────────
 router.get('/', async (req, res) => {
-  try {
-    const graphs = await FlowGraph.find().sort({ updatedAt: -1 }).lean();
-    if (graphs.length > 0) return res.json(graphs);
-  } catch (err) {}
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const graphs = await FlowGraph.find().sort({ updatedAt: -1 }).lean();
+      if (graphs.length > 0) return res.json(graphs);
+    } catch (err) {}
+  }
 
   res.json(Array.from(memoryGraphs.values()));
 });
@@ -81,9 +83,11 @@ router.post('/', async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────
 router.get('/:id/export', async (req, res) => {
   let graph = null;
-  try {
-    graph = await FlowGraph.findById(req.params.id).lean();
-  } catch (err) {}
+  if (mongoose.connection.readyState === 1) {
+    try {
+      graph = await FlowGraph.findById(req.params.id).lean();
+    } catch (err) {}
+  }
 
   if (!graph) {
     graph = memoryGraphs.get(req.params.id);
@@ -132,10 +136,12 @@ router.post('/import', async (req, res) => {
 // GET /api/graphs/:id — Get a single graph by ID
 // ─────────────────────────────────────────────────────────────────────
 router.get('/:id', async (req, res) => {
-  try {
-    const graph = await FlowGraph.findById(req.params.id).lean();
-    if (graph) return res.json(graph);
-  } catch (err) {}
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const graph = await FlowGraph.findById(req.params.id).lean();
+      if (graph) return res.json(graph);
+    } catch (err) {}
+  }
 
   const mem = memoryGraphs.get(req.params.id);
   if (mem) return res.json(mem);
@@ -147,9 +153,11 @@ router.get('/:id', async (req, res) => {
 // DELETE /api/graphs/:id — Delete a graph
 // ─────────────────────────────────────────────────────────────────────
 router.delete('/:id', async (req, res) => {
-  try {
-    await FlowGraph.findByIdAndDelete(req.params.id);
-  } catch (err) {}
+  if (mongoose.connection.readyState === 1) {
+    try {
+      await FlowGraph.findByIdAndDelete(req.params.id);
+    } catch (err) {}
+  }
 
   memoryGraphs.delete(req.params.id);
   res.json({ status: 'deleted', id: req.params.id });

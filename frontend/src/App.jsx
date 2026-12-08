@@ -46,6 +46,7 @@ export default function App() {
   const [latestReadings, setLatestReadings] = useState({});
   const [liveAlerts, setLiveAlerts] = useState([]);
   const [activePipelines, setActivePipelines] = useState([]);
+  const [savedGraphs, setSavedGraphs] = useState([]);
   const [isPipelineRunning, setIsPipelineRunning] = useState(false);
 
   const reactFlowWrapper = useRef(null);
@@ -103,6 +104,16 @@ export default function App() {
         const list = data.pipelines || [];
         setActivePipelines(list);
         setIsPipelineRunning(list.length > 0);
+      }
+    } catch {}
+  }, []);
+
+  const fetchSavedGraphs = useCallback(async () => {
+    try {
+      const res = await fetch('/api/graphs');
+      if (res.ok) {
+        const list = await res.json();
+        if (Array.isArray(list)) setSavedGraphs(list);
       }
     } catch {}
   }, []);
@@ -197,6 +208,7 @@ export default function App() {
         const data = await res.json();
         const newId = data.graph?._id || data.graph?.id;
         if (newId) setSavedGraphId(newId);
+        await fetchSavedGraphs();
         showToast('Graph saved successfully');
       } else {
         const err = await res.json().catch(() => ({}));
@@ -232,13 +244,21 @@ export default function App() {
     }
   };
 
-  const handleStopPipeline = async () => {
+  const handleLoadSavedGraph = (graphId) => {
+    const found = savedGraphs.find((g) => (g._id || g.id) === graphId);
+    if (!found) return;
+    setNodes(found.nodes || []);
+    setEdges(found.edges || []);
+    setSavedGraphId(found._id || found.id);
+    showToast(`Loaded saved rule: ${found.name}`);
+  };
+
+  const handleStopPipeline = async (targetId = savedGraphId) => {
     try {
-      const res = await fetch(`/api/execution/stop/${savedGraphId}`, {
+      const res = await fetch(`/api/execution/stop/${targetId}`, {
         method: 'POST',
       });
       if (res.ok) {
-        setIsPipelineRunning(false);
         await fetchActivePipelines();
         showToast('Pipeline stopped');
       }
@@ -348,29 +368,38 @@ export default function App() {
             );
           }
 
+          if (msg.type === 'rule_state' && msg.data) {
+            const state = msg.data;
+            setNodes((nds) =>
+              nds.map((node) => {
+                if (node.type === 'thresholdCheck' && node.id === state.nodeId) {
+                  return { ...node, data: { ...node.data, triggered: state.isTriggered } };
+                }
+                if (node.type === 'mathOperation' && state.transformedValue !== undefined) {
+                  return { ...node, data: { ...node.data, outputValue: state.transformedValue } };
+                }
+                return node;
+              })
+            );
+          }
+
           if (msg.type === 'alert' && msg.data) {
             const alert = msg.data;
             setLiveAlerts((prev) => [alert, ...prev].slice(0, 50));
-            setNodes((nds) =>
-              nds.map((node) =>
-                node.type === 'thresholdCheck'
-                  ? { ...node, data: { ...node.data, triggered: true } }
-                  : node
-              )
-            );
           }
         } catch {}
       };
     } catch {}
 
     fetchActivePipelines();
+    fetchSavedGraphs();
     const poll = setInterval(fetchActivePipelines, 3000);
 
     return () => {
       clearInterval(poll);
       if (ws) ws.close();
     };
-  }, [fetchActivePipelines]);
+  }, [fetchActivePipelines, fetchSavedGraphs]);
 
   return (
     <div style={styles.container}>
@@ -533,11 +562,14 @@ export default function App() {
             {/* ── RIGHT EXECUTION PANEL ── */}
             <RuleExecutionPanel
               activePipelines={activePipelines}
+              savedGraphs={savedGraphs}
+              selectedGraphId={savedGraphId}
               liveAlerts={liveAlerts}
               isRunning={isPipelineRunning}
               onCompileAndRun={handleCompileAndRun}
               onStopPipeline={handleStopPipeline}
               onDispatchTestEvent={handleDispatchTestEvent}
+              onLoadSavedGraph={handleLoadSavedGraph}
             />
           </div>
         </>

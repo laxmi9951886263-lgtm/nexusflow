@@ -1,20 +1,25 @@
-import React from 'react';
-import { Play, Square, Zap, AlertTriangle } from 'lucide-react';
+import React, { useState } from 'react';
+import { Play, Square, Zap, AlertTriangle, FolderOpen, X } from 'lucide-react';
 
 // ═══════════════════════════════════════════════════════════════════════
 // NexusFlow — Week 3 Live Rule Execution Panel
-// Displays active compiled RxJS pipelines, live evaluation metrics,
-// manual test event dispatch, and incoming WebSocket alerts.
+// Displays active compiled RxJS pipelines, saved rule switcher,
+// live evaluation metrics, test event dispatch, and WebSocket alerts.
 // ═══════════════════════════════════════════════════════════════════════
 
 export default function RuleExecutionPanel({
   activePipelines = [],
+  savedGraphs = [],
+  selectedGraphId = '',
   liveAlerts = [],
   isRunning = false,
   onCompileAndRun,
   onStopPipeline,
   onDispatchTestEvent,
+  onLoadSavedGraph,
 }) {
+  const [pickedId, setPickedId] = useState('');
+
   return (
     <aside style={styles.panel}>
       <div style={styles.header}>
@@ -37,7 +42,7 @@ export default function RuleExecutionPanel({
         </button>
         <button
           style={{ ...styles.stopBtn, opacity: isRunning ? 1 : 0.5 }}
-          onClick={onStopPipeline}
+          onClick={() => onStopPipeline?.()}
           disabled={!isRunning}
         >
           <Square size={12} /> Stop
@@ -48,6 +53,40 @@ export default function RuleExecutionPanel({
         <Zap size={13} /> Send Test Spike Event
       </button>
 
+      {/* Saved Rules Switcher */}
+      <div style={styles.section}>
+        <div style={styles.sectionLabel}>
+          <FolderOpen size={12} /> Saved Rules ({savedGraphs.length})
+        </div>
+        {savedGraphs.length === 0 ? (
+          <div style={styles.emptyText}>Save a flow graph to load it here.</div>
+        ) : (
+          <div style={styles.savedRow}>
+            <select
+              style={styles.select}
+              value={pickedId || selectedGraphId || ''}
+              onChange={(e) => setPickedId(e.target.value)}
+            >
+              <option value="" disabled>Select saved rule...</option>
+              {savedGraphs.map((g) => {
+                const id = g._id || g.id;
+                return (
+                  <option key={id} value={id}>
+                    {g.name} ({g.nodes?.length || 0} nodes)
+                  </option>
+                );
+              })}
+            </select>
+            <button
+              style={styles.loadBtn}
+              onClick={() => onLoadSavedGraph?.(pickedId || selectedGraphId)}
+            >
+              Load
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Active Pipelines List */}
       <div style={styles.section}>
         <div style={styles.sectionLabel}>Compiled Pipelines ({activePipelines.length})</div>
@@ -57,7 +96,16 @@ export default function RuleExecutionPanel({
           <div style={styles.list}>
             {activePipelines.map((pipe) => (
               <div key={pipe.graphId} style={styles.pipeCard}>
-                <div style={styles.pipeName}>{pipe.name}</div>
+                <div style={styles.pipeTop}>
+                  <div style={styles.pipeName}>{pipe.name}</div>
+                  <button
+                    style={styles.miniStopBtn}
+                    title="Stop this pipeline"
+                    onClick={() => onStopPipeline?.(pipe.graphId)}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
                 <div style={styles.pipeStats}>
                   <span>Eval: <strong>{pipe.stats?.evaluatedCount ?? 0}</strong></span>
                   <span>Triggered: <strong style={{ color: '#f43f5e' }}>{pipe.stats?.triggeredCount ?? 0}</strong></span>
@@ -183,6 +231,28 @@ const styles = {
     letterSpacing: '0.05em',
   },
   emptyText: { fontSize: 11, color: '#64748b' },
+  savedRow: { display: 'flex', gap: 6, alignItems: 'center' },
+  select: {
+    flex: 1,
+    minWidth: 0,
+    padding: '5px 7px',
+    borderRadius: 6,
+    background: '#111827',
+    border: '1px solid #1e293b',
+    color: '#e2e8f0',
+    fontSize: 11,
+    outline: 'none',
+  },
+  loadBtn: {
+    padding: '5px 9px',
+    borderRadius: 6,
+    border: '1px solid #334155',
+    background: '#1e293b',
+    color: '#93c5fd',
+    fontSize: 11,
+    fontWeight: 700,
+    cursor: 'pointer',
+  },
   list: { display: 'flex', flexDirection: 'column', gap: 6 },
   pipeCard: {
     padding: '8px 10px',
@@ -190,7 +260,21 @@ const styles = {
     background: '#111827',
     border: '1px solid #1e293b',
   },
-  pipeName: { fontSize: 11, fontWeight: 700, color: '#e2e8f0', marginBottom: 4 },
+  pipeTop: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  pipeName: { fontSize: 11, fontWeight: 700, color: '#e2e8f0' },
+  miniStopBtn: {
+    background: 'transparent',
+    border: 'none',
+    color: '#64748b',
+    cursor: 'pointer',
+    padding: 2,
+    display: 'flex',
+  },
   pipeStats: {
     display: 'flex',
     justifyContent: 'space-between',

@@ -165,14 +165,27 @@ async function run() {
     assert.strictEqual(rangeRes.data.sensors[0].avgValue, 87);
     console.log('✅ [Test 7] PASS: Time-range rollup returned accurate avg/min/max stats');
 
-    // 8. Stop pipeline
+    // 8. Verify GET /api/graphs returns saved graph and rule_state resets when temp recovers
+    const graphsRes = await httpRequest(port, 'GET', '/api/graphs');
+    assert.strictEqual(graphsRes.status, 200);
+    assert(graphsRes.data.some((g) => (g._id || g.id) === String(graphId)), 'Expected saved graph in GET /api/graphs');
+
+    ws.send(JSON.stringify({
+      type: 'telemetry',
+      data: { deviceId: 'TURB-001', sensorType: 'temperature', value: 50.0, unit: '°C' },
+    }));
+    const resetStateMsg = await waitForMessage((m) => m.type === 'rule_state' && m.data?.isTriggered === false && m.data?.transformedValue === 76);
+    assert.strictEqual(resetStateMsg.data.nodeId, 'w3-3');
+    console.log('✅ [Test 8] PASS: GET /api/graphs & rule_state recovery reset (SMA=76, isTriggered=false)');
+
+    // 9. Stop pipeline
     const stopRes = await httpRequest(port, 'POST', `/api/execution/stop/${graphId}`);
     assert.strictEqual(stopRes.status, 200);
     assert.strictEqual(stopRes.data.status, 'stopped');
-    console.log('✅ [Test 8] PASS: Pipeline stopped cleanly');
+    console.log('✅ [Test 9] PASS: Pipeline stopped cleanly');
 
     console.log('\n==============================================');
-    console.log('Summary: 8/8 Week 3 Live Execution tests passed! ✅');
+    console.log('Summary: 9/9 Week 3 Live Execution tests passed! ✅');
     console.log('==============================================');
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) {

@@ -14,9 +14,14 @@ const { dispatchAlert } = require('./actionDispatcher');
 const telemetryBus$ = new Subject();
 const activePipelines = new Map();
 let onAlertBroadcast = null;
+let onRuleStateBroadcast = null;
 
 function setAlertBroadcastHandler(fn) {
   onAlertBroadcast = fn;
+}
+
+function setRuleStateBroadcastHandler(fn) {
+  onRuleStateBroadcast = fn;
 }
 
 function pushTelemetryToStream(telemetryPoint) {
@@ -100,6 +105,19 @@ function compileGraphToObservable(graph) {
           hysteresisDelta: delta,
           cooldownSeconds: 5,
         });
+
+        if (typeof onRuleStateBroadcast === 'function') {
+          onRuleStateBroadcast({
+            ruleId: graphId,
+            nodeId: tn.id,
+            deviceId: point.deviceId,
+            sensorType: point.sensorType,
+            transformedValue: point.transformedValue,
+            isTriggered: evalResult.isTriggered,
+            reason: evalResult.reason,
+            evaluatedAt: new Date().toISOString(),
+          });
+        }
 
         return evalResult.isTriggered;
       });
@@ -214,4 +232,5 @@ module.exports = {
   stopRulePipeline,
   getActivePipelines,
   setAlertBroadcastHandler,
+  setRuleStateBroadcastHandler,
 };

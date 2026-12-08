@@ -19,7 +19,11 @@ const alertRoutes = require('./routes/alerts');
 
 // ── Services ──
 const { generateBatch, getDeviceList } = require('./services/simulator');
-const { pushTelemetryToStream, setAlertBroadcastHandler } = require('./services/streamCompiler');
+const {
+  pushTelemetryToStream,
+  setAlertBroadcastHandler,
+  setRuleStateBroadcastHandler,
+} = require('./services/streamCompiler');
 const { validateTelemetryPayload } = require('./middleware/validator');
 const Device = require('./models/Device');
 
@@ -99,9 +103,13 @@ function broadcast(data) {
 }
 app.locals.broadcast = broadcast;
 
-// Stream Compiler alert broadcast integration
+// Stream Compiler alert & state broadcast integration
 setAlertBroadcastHandler((alert) => {
   broadcast({ type: 'alert', data: alert });
+});
+
+setRuleStateBroadcastHandler((state) => {
+  broadcast({ type: 'rule_state', data: state });
 });
 
 // ═══════════════════════════════════════════════════════════════════════
