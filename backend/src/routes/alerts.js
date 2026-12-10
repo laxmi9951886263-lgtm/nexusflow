@@ -4,8 +4,12 @@ const {
   getAlertHistory,
   getDispatchStats,
   dispatchAlert,
+  dispatchWithRetry,
   clearAlertHistory,
 } = require('../services/actionDispatcher');
+
+const receivedWebhooks = [];
+const MAX_RECEIVED_WEBHOOKS = 50;
 
 // ═══════════════════════════════════════════════════════════════════════
 // ALERT DISPATCH & AUDIT TRAIL API (Day 9 Milestone)
@@ -39,7 +43,7 @@ router.post('/test-dispatch', async (req, res) => {
   const { actionType = 'sms', target = '+919876543210', templateMessage, context = {} } = req.body;
 
   try {
-    const record = await dispatchAlert({
+    const record = await dispatchWithRetry({
       ruleName: 'Manual Dashboard Test Alert',
       actionType,
       target,
@@ -52,13 +56,37 @@ router.post('/test-dispatch', async (req, res) => {
       },
     });
 
-    res.status(201).json({
-      status: 'dispatched',
+    res.status(record.status === 'FAILED' ? 502 : 201).json({
+      status: record.status === 'FAILED' ? 'failed' : 'dispatched',
       record,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// POST & GET /api/alerts/webhook-receiver — Built-in Webhook Sink
+// Lets operators test live HTTP POST alert webhooks locally end-to-end
+// ─────────────────────────────────────────────────────────────────────
+router.post('/webhook-receiver', (req, res) => {
+  const entry = {
+    receivedAt: new Date().toISOString(),
+    headers: {
+      'content-type': req.headers['content-type'],
+      'user-agent': req.headers['user-agent'],
+    },
+    payload: req.body,
+  };
+  receivedWebhooks.unshift(entry);
+  if (receivedWebhooks.length > MAX_RECEIVED_WEBHOOKS) {
+    receivedWebhooks.pop();
+  }
+  res.status(200).json({ received: true, alertId: req.body?.alertId || null });
+});
+
+router.get('/webhook-receiver', (req, res) => {
+  res.json({ count: receivedWebhooks.length, webhooks: receivedWebhooks });
 });
 
 // ─────────────────────────────────────────────────────────────────────

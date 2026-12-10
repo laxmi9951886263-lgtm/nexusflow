@@ -133,7 +133,9 @@ export default function App() {
             style: {
               stroke: params.sourceHandle === 'true' ? '#ef4444' : '#60a5fa',
               strokeWidth: 2,
+              filter: 'drop-shadow(0 0 4px currentColor)',
             },
+            className: 'animated-edge',
           },
           eds
         )
@@ -321,6 +323,33 @@ export default function App() {
       }
     } catch {}
   };
+
+  // Week 4: Keyboard Shortcuts (Delete, Ctrl+S)
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      // Delete selected nodes/edges
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        setNodes((nds) => nds.filter((n) => !n.selected));
+        setEdges((eds) => eds.filter((e) => !e.selected));
+        showToast('Deleted selected items', 1500);
+      }
+
+      // Save flow (Ctrl+S)
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault();
+        handleSaveGraph();
+      }
+
+      // Compile & Run (Ctrl+Enter)
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        handleCompileAndRun();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [nodes, edges, handleSaveGraph, handleCompileAndRun, showToast]);
 
   // WebSocket Live Telemetry & Alert Listener (Week 3)
   useEffect(() => {

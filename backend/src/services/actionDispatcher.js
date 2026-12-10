@@ -4,10 +4,77 @@
 // with dynamic template interpolation, delivery logging, and retries.
 // ═══════════════════════════════════════════════════════════════════════
 
+const http = require('http');
+const https = require('https');
+
 // In-memory alert delivery log audit trail
 // Stores last 200 delivered alerts for real-time dashboard inspection
 const alertHistory = [];
 const MAX_HISTORY = 200;
+
+const SIMULATED_HOST_SUFFIXES = ['.internal', '.local', 'example.com'];
+
+function isSimulatedTarget(urlStr) {
+  try {
+    const parsed = new URL(urlStr);
+    const host = parsed.hostname.toLowerCase();
+    return SIMULATED_HOST_SUFFIXES.some((suffix) => host === suffix.replace(/^\./, '') || host.endsWith(suffix));
+  } catch {
+    return false;
+  }
+}
+
+function sendHttpPost(urlStr, payload, timeoutMs = 2500) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch (err) {
+      return reject(new Error(`Invalid webhook URL: ${urlStr}`));
+    }
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return reject(new Error(`Unsupported webhook protocol: ${parsed.protocol}`));
+    }
+
+    const body = JSON.stringify(payload);
+    const transport = parsed.protocol === 'https:' ? https : http;
+    const startedAt = Date.now();
+
+    const req = transport.request(
+      parsed,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+          'User-Agent': 'NexusFlow-Webhook/1.0',
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        let responseText = '';
+        res.on('data', (chunk) => {
+          if (responseText.length < 512) responseText += chunk.toString();
+        });
+        res.on('end', () => {
+          resolve({
+            httpStatus: res.statusCode,
+            latencyMs: Date.now() - startedAt,
+            responseSnippet: responseText,
+          });
+        });
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy(new Error(`Webhook request timed out after ${timeoutMs}ms`));
+    });
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
 
 // Dispatch statistics
 const dispatchStats = {
@@ -73,16 +140,60 @@ async function dispatchAlert({
       console.log(`[ActionDispatcher] 📱 SMS SENT -> [${target}]: "${message}"`);
       break;
 
-    case 'webhook':
+    case 'webhook': {
       dispatchStats.webhookCount++;
-      record.details = {
-        channel: 'WEBHOOK_POST',
-        endpoint: target,
-        payload: { alertId, event: 'THRESHOLD_BREACH', ...context, message },
-        httpStatus: 200,
+      const webhookPayload = {
+        alertId,
+        ruleName,
+        event: 'THRESHOLD_BREACH',
+        ...context,
+        message,
+        timestamp,
       };
-      console.log(`[ActionDispatcher] 🌐 WEBHOOK POST -> [${target}] payload delivered`);
+
+      if (isSimulatedTarget(target)) {
+        record.details = {
+          channel: 'WEBHOOK_POST',
+          deliveryMode: 'SIMULATED_INTERNAL',
+          endpoint: target,
+          payload: webhookPayload,
+          httpStatus: 200,
+          latencyMs: 0,
+        };
+        console.log(`[ActionDispatcher] 🌐 WEBHOOK POST -> [${target}] payload delivered`);
+      } else {
+        try {
+          const res = await sendHttpPost(target, webhookPayload);
+          const ok = res.httpStatus >= 200 && res.httpStatus < 300;
+          record.status = ok ? 'DELIVERED' : 'FAILED';
+          if (!ok) dispatchStats.failures++;
+          record.details = {
+            channel: 'WEBHOOK_POST',
+            deliveryMode: 'LIVE_HTTP',
+            endpoint: target,
+            payload: webhookPayload,
+            httpStatus: res.httpStatus,
+            latencyMs: res.latencyMs,
+            responseSnippet: res.responseSnippet,
+          };
+          console.log(`[ActionDispatcher] 🌐 WEBHOOK POST -> [${target}] HTTP ${res.httpStatus} (${res.latencyMs}ms)`);
+        } catch (err) {
+          record.status = 'FAILED';
+          record.error = err.message;
+          dispatchStats.failures++;
+          record.details = {
+            channel: 'WEBHOOK_POST',
+            deliveryMode: 'LIVE_HTTP',
+            endpoint: target,
+            payload: webhookPayload,
+            httpStatus: null,
+            error: err.message,
+          };
+          console.error(`[ActionDispatcher] ❌ WEBHOOK FAILED -> [${target}]: ${err.message}`);
+        }
+      }
       break;
+    }
 
     case 'email':
       dispatchStats.emailCount++;
@@ -111,14 +222,19 @@ async function dispatchAlert({
  */
 async function dispatchWithRetry(alertConfig, maxRetries = 2) {
   let attempt = 0;
+  let lastRecord = null;
   while (attempt <= maxRetries) {
     try {
       const res = await dispatchAlert(alertConfig);
-      if (attempt > 0) {
-        res.retryAttempts = attempt;
-        dispatchStats.retries += attempt;
+      lastRecord = res;
+      if (res.status === 'DELIVERED') {
+        if (attempt > 0) {
+          res.retryAttempts = attempt;
+          dispatchStats.retries += attempt;
+        }
+        return res;
       }
-      return res;
+      attempt++;
     } catch (err) {
       attempt++;
       if (attempt > maxRetries) {
@@ -127,6 +243,11 @@ async function dispatchWithRetry(alertConfig, maxRetries = 2) {
       }
     }
   }
+  if (lastRecord) {
+    lastRecord.retryAttempts = maxRetries;
+    dispatchStats.retries += maxRetries;
+  }
+  return lastRecord;
 }
 
 function getAlertHistory(limit = 50, filterDevice = null) {

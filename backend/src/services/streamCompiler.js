@@ -9,7 +9,7 @@ const { filter, map, tap } = require('rxjs/operators');
 const { serializeAndValidateGraph } = require('./graphSerializer');
 const { applyMathOperation } = require('./mathEngine');
 const { evaluateThresholdWithHysteresis } = require('./thresholdEngine');
-const { dispatchAlert } = require('./actionDispatcher');
+const { dispatchWithRetry } = require('./actionDispatcher');
 
 const telemetryBus$ = new Subject();
 const activePipelines = new Map();
@@ -134,7 +134,7 @@ function compileGraphToObservable(graph) {
         const target = an.data?.target || '+919876543210';
         dispatched.push({ type: actionType, target });
 
-        dispatchAlert({
+        dispatchWithRetry({
           ruleName: graph.name || 'NexusFlow Rule',
           actionType,
           target,
