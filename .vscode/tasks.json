@@ -1,0 +1,80 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "▶️ Start Backend Server",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": {
+        "cwd": "${workspaceFolder}/backend"
+      },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": false
+      }
+    },
+    {
+      "label": "▶️ Start Frontend Server",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": {
+        "cwd": "${workspaceFolder}/frontend"
+      },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": false
+      }
+    },
+    {
+      "label": "🚀 Start Both Servers",
+      "dependsOn": [
+        "▶️ Start Backend Server",
+        "▶️ Start Frontend Server"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "🧪 Run Current Test Script",
+      "type": "shell",
+      "command": "node ${file}",
+      "problemMatcher": [],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "focus": true
+      }
+    },
+    {
+      "label": "🧪 Run All Tests",
+      "type": "shell",
+      "command": "node backend/scripts/testDeviceRegistry.js && node backend/scripts/testGraphSerialization.js && node backend/scripts/testStreamCompiler.js && node backend/scripts/testMathEngine.js && node backend/scripts/testThresholdEngine.js && node backend/scripts/testActionDispatcher.js && node backend/scripts/testWeek3LiveExecution.js",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "focus": true
+      }
+    },
+    {
+      "label": "📊 Run Ingestion Benchmark",
+      "type": "shell",
+      "command": "node backend/scripts/benchmarkIngest.js",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "focus": true
+      }
+    }
+  ]
+}
